@@ -1,0 +1,34 @@
+.pio/
+.vscode/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# Credenciais — NUNCA suba para o repositório
+src/secrets.cpp
+
+# Chaves privadas e certificados de dispositivo
+*.key
+data/certs/*.crt
+data/certs/*.pem
+
+# Certificados e chaves privadas (AWS IoT Core)
+*.key
+*.pem
+*.crt
+*.cer
+*.p12
+certs/
+include/secrets.h
+src/secrets.h
+
+# Certificados e chaves privadas (AWS IoT Core)
+*.key
+*.pem
+*.crt
+*.cer
+*.p12
+certs/
+include/secrets.h
+src/secrets.h
