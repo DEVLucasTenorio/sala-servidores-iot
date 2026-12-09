@@ -1,6 +1,7 @@
 # 🖥️ Sala de Servidores Inteligente — IoT com ESP32, API e AWS
 
 ![ESP32](https://img.shields.io/badge/Hardware-ESP32-E7352C?style=for-the-badge&logo=espressif&logoColor=white)
+![CI Status](https://github.com/DEVLucasTenorio/sala-servidores-iot/actions/workflows/ci.yml/badge.svg)
 ![PlatformIO](https://img.shields.io/badge/IDE-PlatformIO-FF7F00?style=for-the-badge&logo=platformio&logoColor=white)
 ![AWS IoT](https://img.shields.io/badge/Cloud-AWS_IoT_Core_%26_DynamoDB-232F3E?style=for-the-badge&logo=amazonaws&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)
@@ -113,3 +114,12 @@ sala-servidores-iot/
 * [ ] Print do MQTT Test Client recebendo dados na AWS IoT Core
 * [ ] Print dos registros salvos na tabela do AWS DynamoDB
 * [ ] Link do vídeo de demonstração (até 3 minutos)
+
+---
+
+## 8. Documentação Complementar
+
+* 📐 **[Arquitetura e Contrato AWS](docs/ARQUITETURA.md)** — Diagrama Mermaid, tópico MQTT, regra SQL e exemplo de payload JSON.
+* 📋 **[Requisitos do Sistema](REQUISITOS.md)** — Requisitos Funcionais (RF), Não Funcionais (RNF), Regras de Negócio (RN) e Histórias de Usuário.
+* 🤝 **[Guia de Contribuição](CONTRIBUTING.md)** — Fluxo de branches, Pull Requests e padrão *Conventional Commits*.
+* 📝 **[Histórico de Versões](CHANGELOG.md)** — Registro de evolução do projeto.
