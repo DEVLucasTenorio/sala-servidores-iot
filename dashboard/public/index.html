@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SENAI Paulo Antonio Skaf — NOC IoT & Cliente MQTT Pro</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-red" aria-hidden="true"></div>
+  <div class="bg-glow bg-glow-blue" aria-hidden="true"></div>
+
+  <div class="app-shell" id="appShell">
+    <!-- ==================== SIDEBAR ==================== -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="senai-badge">
+          <svg viewBox="0 0 180 54" width="128" height="38" role="img" aria-label="SENAI">
+            <rect width="180" height="54" rx="4" fill="#E30613"></rect>
+            <text x="90" y="39" text-anchor="middle" fill="#FFFFFF"
+                  font-family="Arial Black, Impact, 'Segoe UI', sans-serif"
+                  font-weight="900" font-style="italic" font-size="34" letter-spacing="2">SENAI</text>
+          </svg>
+        </div>
+        <div class="brand-caption">
+          <strong>Paulo Antonio Skaf</strong>
+          <span>NOC IoT // Sala de Servidores</span>
+        </div>
+      </div>
+
+      <div class="nav-section-label">OPERACAO &amp; TELEMETRIA</div>
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-tab="overview" type="button">
+          <svg viewBox="0 0 24 24" class="nav-ico"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>
+          <span>Visao Geral NOC</span>
+        </button>
+
+        <button class="nav-item" data-tab="workbench" type="button">
+          <svg viewBox="0 0 24 24" class="nav-ico"><path d="M4 17l6-6-6-6M12 19h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Workbench MQTT</span>
+          <span class="nav-badge" id="badgeMsgs">0</span>
+        </button>
+
+        <button class="nav-item" data-tab="alerts" type="button">
+          <svg viewBox="0 0 24 24" class="nav-ico"><path d="M12 2L1 21h22L12 2zm0 6v6m0 4h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Alertas &amp; Regras</span>
+          <span class="nav-badge badge-red" id="badgeAlerts">0</span>
+        </button>
+
+        <button class="nav-item" data-tab="hardware" type="button">
+          <svg viewBox="0 0 24 24" class="nav-ico"><rect x="6" y="6" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 1v5M15 1v5M9 18v5M15 18v5M1 9h5M1 15h5M18 9h5M18 15h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span>ESP32 Live Twin</span>
+        </button>
+
+        <div class="nav-section-label">INFRAESTRUTURA NUVEM</div>
+
+        <button class="nav-item" data-tab="aws" type="button">
+          <svg viewBox="0 0 24 24" class="nav-ico"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span>AWS IoT Core (mTLS)</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="device-pill">
+          <div class="dp-row">
+            <span class="dp-label">DISPOSITIVO</span>
+            <span class="dp-dot"></span>
+          </div>
+          <strong id="sidebarDeviceName">sala-servidores-01</strong>
+          <small id="sidebarEndpoint">Modo local / aguardando AWS</small>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ==================== AREA PRINCIPAL ==================== -->
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btnToggleSidebar" class="icon-btn" type="button" title="Recolher menu">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          </button>
+          <div>
+            <h1 class="topbar-title">ESCOLA SENAI PAULO ANTONIO SKAF</h1>
+            <div class="topbar-sub">
+              <span>Sao Caetano do Sul &bull; SP</span>
+              <span class="sep">|</span>
+              <span id="liveClock">--:--:--</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div id="connBadge" class="status-pill disconnected">
+            <span class="pulse-dot"></span>
+            <span id="connBadgeText">DESCONECTADO</span>
+          </div>
+
+          <button id="btnSound" class="btn btn-glass" type="button" title="Ativar sirene sonora no navegador">
+            Som: OFF
+          </button>
+
+          <button id="btnSimulador" class="btn btn-blue" type="button">
+            Modo Simulador
+          </button>
+
+          <button id="btnQuickConnect" class="btn btn-red" type="button">
+            Conectar AWS
+          </button>
+
+          <button id="btnFullscreen" class="icon-btn" type="button" title="Tela Cheia (Modo NOC)">
+            <svg viewBox="0 0 24 24" width="17" height="17"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- ==================== ABA 1: VISAO GERAL NOC ==================== -->
+        <section id="tab-overview" class="tab-panel active">
+          <!-- HERO BANNER -->
+          <div id="heroBanner" class="hero-banner level-0">
+            <div class="hero-left">
+              <div class="semaforo-3d" title="Semaforo fisico ESP32 (GPIO 12/13/14)">
+                <span id="ledVerde" class="led led-verde on"></span>
+                <span id="ledAmarelo" class="led led-amarelo"></span>
+                <span id="ledVermelho" class="led led-vermelho"></span>
+              </div>
+              <div class="hero-info">
+                <div class="hero-eyebrow">TELEMETRIA EM TEMPO REAL &bull; PROTOCOLO MQTT 3.1.1</div>
+                <h2 id="heroStatus">AGUARDANDO TELEMETRIA</h2>
+                <p id="heroSubtitle">Ative o Modo Simulador no topo ou conecte na AWS IoT Core para monitorar os racks.</p>
+              </div>
+            </div>
+
+            <div class="hero-right">
+              <div class="mini-lcd" title="Espelho do Display LCD 16x2 I2C">
+                <div class="mini-lcd-tag">LCD 16x2 LIVE</div>
+                <div class="lcd-screen">
+                  <div id="lcdLine1">Sala Servidores </div>
+                  <div id="lcdLine2">Aguardando...   </div>
+                </div>
+              </div>
+
+              <div class="hero-chips">
+                <div class="h-chip">
+                  <span>DISPOSITIVO</span>
+                  <strong id="heroDevice">sala-servidores-01</strong>
+                </div>
+                <div class="h-chip">
+                  <span>BUZZER (GPIO 6)</span>
+                  <strong id="heroBuzzer">INATIVO</strong>
+                </div>
+                <div class="h-chip">
+                  <span>ULTIMO PACOTE</span>
+                  <strong id="heroLastUpdate">--:--:--</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- KPI GAUGES -->
+          <div class="kpi-grid">
+            <article class="kpi-card" id="tempCard">
+              <div class="kpi-head">
+                <span class="kpi-tag">DHT22 &bull; GPIO 7</span>
+                <span class="kpi-pill" id="kpiTempBadge">NORMAL</span>
+              </div>
+              <div class="gauge-row">
+                <div class="gauge-box">
+                  <svg viewBox="0 0 100 100" class="gauge-svg">
+                    <circle cx="50" cy="50" r="42" class="gauge-bg"></circle>
+                    <circle cx="50" cy="50" r="42" class="gauge-fill gauge-red" id="gaugeTempArc"></circle>
+                  </svg>
+                  <div class="gauge-center">
+                    <strong id="kpiTempInt">--.-</strong>
+                    <span>&deg;C</span>
+                  </div>
+                </div>
+                <div class="gauge-meta">
+                  <h3>Temp. Interna</h3>
+                  <p id="kpiTempStats">Min: -- | Max: --</p>
+                  <div class="threshold-line">Aviso &ge; 27&deg;C &bull; Critico &ge; 35&deg;C</div>
+                </div>
+              </div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-tag">OPEN-METEO API</span>
+                <span class="kpi-pill pill-cyan" id="kpiDeltaBadge">AC OK</span>
+              </div>
+              <div class="gauge-row">
+                <div class="gauge-box">
+                  <svg viewBox="0 0 100 100" class="gauge-svg">
+                    <circle cx="50" cy="50" r="42" class="gauge-bg"></circle>
+                    <circle cx="50" cy="50" r="42" class="gauge-fill gauge-cyan" id="gaugeExtArc"></circle>
+                  </svg>
+                  <div class="gauge-center">
+                    <strong id="kpiTempExt">--.-</strong>
+                    <span>&deg;C</span>
+                  </div>
+                </div>
+                <div class="gauge-meta">
+                  <h3>Temp. Externa</h3>
+                  <p id="kpiDeltaText">Delta termico: --</p>
+                  <div class="threshold-line">Diagnostico AC: &Delta;T &ge; +4.0&deg;C</div>
+                </div>
+              </div>
+            </article>
+
+            <article class="kpi-card" id="gasCard">
+              <div class="kpi-head">
+                <span class="kpi-tag">MQ-2 &bull; GPIO 4/5</span>
+                <span class="kpi-pill" id="kpiGasDout">DOUT: NORMAL</span>
+              </div>
+              <div class="gauge-row">
+                <div class="gauge-box">
+                  <svg viewBox="0 0 100 100" class="gauge-svg">
+                    <circle cx="50" cy="50" r="42" class="gauge-bg"></circle>
+                    <circle cx="50" cy="50" r="42" class="gauge-fill gauge-amber" id="gaugeGasArc"></circle>
+                  </svg>
+                  <div class="gauge-center">
+                    <strong id="kpiGasPct">--</strong>
+                    <span>%</span>
+                  </div>
+                </div>
+                <div class="gauge-meta">
+                  <h3>Gas &amp; Fumaca</h3>
+                  <p id="kpiGasRaw">ADC RAW: -- / 4095</p>
+                  <div class="threshold-line">Aviso &ge; 60% &bull; Critico &ge; 80%</div>
+                </div>
+              </div>
+            </article>
+
+            <article class="kpi-card">
+              <div class="kpi-head">
+                <span class="kpi-tag">BROKER TELEMETRIA</span>
+                <span class="kpi-pill pill-white">LIVE</span>
+              </div>
+              <div class="stat-hero">
+                <div class="stat-big"><span id="kpiMsgCount">0</span><small>pacotes</small></div>
+                <div class="stat-sub" id="kpiMsgRate">Taxa: 0 msg/min</div>
+                <div class="topic-pill-mono" id="kpiTopicHint">senai134/+/telemetria</div>
+              </div>
+            </article>
+          </div>
+
+          <!-- GRAFICO + GEMEO DIGITAL DA SALA -->
+          <div class="noc-grid">
+            <article class="glass-card">
+              <div class="card-header">
+                <div>
+                  <h3>Curva de Telemetria em Tempo Real</h3>
+                  <p class="card-sub">Passe o mouse sobre o grafico para inspecionar cada ponto</p>
+                </div>
+                <div class="header-actions">
+                  <div class="legend">
+                    <span><i class="dot-lg red"></i>Temp. Interna (&deg;C)</span>
+                    <span><i class="dot-lg cyan"></i>Temp. Externa (&deg;C)</span>
+                    <span><i class="dot-lg amber"></i>Gas MQ-2 (%)</span>
+                  </div>
+                  <button id="btnResetChart" class="btn btn-sm btn-glass" type="button">Zerar</button>
+                </div>
+              </div>
+              <div class="chart-stage">
+                <canvas id="liveChart"></canvas>
+                <div id="chartTooltip" class="chart-tooltip hidden"></div>
+              </div>
+            </article>
+
+            <article class="glass-card">
+              <div class="card-header">
+                <div>
+                  <h3>Digital Twin — Sala de Servidores</h3>
+                  <p class="card-sub">Mapa termico e estado dos racks em tempo real</p>
+                </div>
+                <span class="live-tag">LIVE 3D</span>
+              </div>
+
+              <div class="rack-room" id="rackRoom">
+                <div class="smoke-overlay" id="twinSmokeOverlay"></div>
+
+                <div class="twin-ac">
+                  <div class="ac-top">
+                    <span>HVAC // AR-CONDICIONADO</span>
+                    <strong id="twinAcStatus">ESTAVEL</strong>
+                  </div>
+                  <div class="ac-vents">
+                    <div class="fan-ring" id="twinFan1"></div>
+                    <div class="ac-readout" id="twinAcTemp">22.0&deg;C</div>
+                    <div class="fan-ring" id="twinFan2"></div>
+                  </div>
+                </div>
+
+                <div class="racks-row">
+                  <div class="server-rack">
+                    <div class="rack-title">RACK 01 &bull; CORE</div>
+                    <div class="blade"><i class="b-led"></i><span>SRV-AUTH-01</span></div>
+                    <div class="blade"><i class="b-led"></i><span>SRV-DB-DYNAMO</span></div>
+                    <div class="blade"><i class="b-led"></i><span>SW-SENAI-L3</span></div>
+                    <div class="rack-temp" id="twinRack1Temp">--.-&deg;C</div>
+                  </div>
+
+                  <div class="server-rack">
+                    <div class="rack-title">RACK 02 &bull; IOT</div>
+                    <div class="blade"><i class="b-led"></i><span>GW-ESP32-S3</span></div>
+                    <div class="blade"><i class="b-led"></i><span>SENSOR-DHT22</span></div>
+                    <div class="blade"><i class="b-led"></i><span>SENSOR-MQ2</span></div>
+                    <div class="rack-temp" id="twinRack2Temp">--.-&deg;C</div>
+                  </div>
+                </div>
+
+                <div class="twin-footer">
+                  <span>QUALIDADE DO AR:</span>
+                  <strong id="twinGasStatus">LIMPO (0%)</strong>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <!-- ULTIMOS INCIDENTES -->
+          <article class="glass-card mt-18">
+            <div class="card-header">
+              <h3>Feed Recente de Incidentes</h3>
+              <button class="btn btn-sm btn-glass" data-jump="alerts" type="button">Abrir Central Completa</button>
+            </div>
+            <div id="overviewAlertList" class="mini-alerts-grid">
+              <div class="empty-state">Nenhum alerta disparado nesta sessao.</div>
+            </div>
+          </article>
+        </section>
+
+        <!-- ==================== ABA 2: WORKBENCH MQTT PRO ==================== -->
+        <section id="tab-workbench" class="tab-panel">
+          <div class="wb-layout">
+            <div class="wb-col">
+              <article class="glass-card">
+                <div class="card-header">
+                  <h3>Assinaturas (Subscribe)</h3>
+                </div>
+                <div class="inline-form">
+                  <input id="subTopicInput" type="text" value="senai134/+/telemetria" placeholder="Ex.: senai134/+/telemetria" />
+                  <button id="btnSubscribe" class="btn btn-red" type="button">Assinar</button>
+                </div>
+                <div class="quick-row">
+                  <button class="chip-btn quick-sub" data-topic="senai134/+/telemetria" type="button">+ telemetria</button>
+                  <button class="chip-btn quick-sub" data-topic="senai134/+/comando" type="button">+ comando</button>
+                  <button class="chip-btn quick-sub" data-topic="senai134/#" type="button">+ senai134/#</button>
+                </div>
+                <div id="subList" class="sub-tags">
+                  <span class="empty-inline">Nenhum topico assinado no broker.</span>
+                </div>
+              </article>
+
+              <article class="glass-card">
+                <div class="card-header">
+                  <h3>Payload Studio (Publish)</h3>
+                  <button id="btnFormatJson" class="btn btn-sm btn-glass" type="button">Formatar JSON</button>
+                </div>
+
+                <div class="preset-grid">
+                  <button class="preset-btn" data-preset="normal" type="button">Normal</button>
+                  <button class="preset-btn" data-preset="falha_ac" type="button">Falha AC</button>
+                  <button class="preset-btn" data-preset="aviso_temp" type="button">Temp Alta</button>
+                  <button class="preset-btn" data-preset="aviso_gas" type="button">Gas Alto</button>
+                  <button class="preset-btn preset-danger" data-preset="critico" type="button">Fogo + Calor</button>
+                  <button class="preset-btn preset-cyan" data-preset="cmd_silenciar" type="button">Cmd Silenciar</button>
+                </div>
+
+                <div class="form-row">
+                  <div class="field flex-3">
+                    <label for="pubTopic">Topico de Destino</label>
+                    <input id="pubTopic" type="text" value="senai134/sala-servidores-01/telemetria" />
+                  </div>
+                  <div class="field flex-1">
+                    <label for="pubQos">QoS</label>
+                    <select id="pubQos">
+                      <option value="0" selected>0</option>
+                      <option value="1">1</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="field">
+                  <label for="pubPayload">Corpo da Mensagem (JSON)</label>
+                  <textarea id="pubPayload" rows="11" spellcheck="false"></textarea>
+                </div>
+
+                <div class="pub-actions">
+                  <button id="btnPublish" class="btn btn-red flex-2" type="button">Publicar Agora</button>
+                  <select id="autoPubInterval" class="interval-select" title="Intervalo do Auto-Publish">
+                    <option value="2000">2s</option>
+                    <option value="5000" selected>5s</option>
+                    <option value="10000">10s</option>
+                  </select>
+                  <button id="btnAutoPub" class="btn btn-glass" type="button">Auto-Loop</button>
+                </div>
+              </article>
+            </div>
+
+            <article class="glass-card wb-console-card">
+              <div class="card-header">
+                <div>
+                  <h3>Inspetor de Pacotes MQTT</h3>
+                  <p class="card-sub"><span id="consoleCount">0</span> mensagens capturadas</p>
+                </div>
+                <div class="console-tools">
+                  <input id="filterInput" type="text" placeholder="Buscar topico ou campo..." />
+                  <select id="filterDir">
+                    <option value="all">Todas</option>
+                    <option value="in">Recebidas (IN)</option>
+                    <option value="out">Enviadas (OUT)</option>
+                  </select>
+                  <button id="btnExportJson" class="btn btn-sm btn-blue" type="button">JSON</button>
+                  <button id="btnExportCsv" class="btn btn-sm btn-glass" type="button">CSV</button>
+                  <button id="btnClearConsole" class="btn btn-sm btn-glass" type="button">Limpar</button>
+                </div>
+              </div>
+              <div id="consoleStream" class="console-stream">
+                <div class="empty-state">As mensagens recebidas da AWS IoT Core ou do Simulador aparecerao aqui.</div>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ==================== ABA 3: ALERTAS & REGRAS ==================== -->
+        <section id="tab-alerts" class="tab-panel">
+          <div class="rules-grid">
+            <article class="rule-card ok" id="ruleRn01">
+              <div class="rule-code">RN01 &bull; TERMICO</div>
+              <h4>Temperatura Interna</h4>
+              <p>Aviso &ge; 27&deg;C | Critico &ge; 35&deg;C</p>
+              <strong id="ruleRn01Val">AGUARDANDO</strong>
+            </article>
+
+            <article class="rule-card ok" id="ruleRn02">
+              <div class="rule-code">RN02 &bull; INCENDIO</div>
+              <h4>Gas / Fumaca (MQ-2)</h4>
+              <p>Aviso &ge; 60% | Critico &ge; 80% ou DOUT</p>
+              <strong id="ruleRn02Val">AGUARDANDO</strong>
+            </article>
+
+            <article class="rule-card ok" id="ruleRn03">
+              <div class="rule-code">RN03 &bull; CLIMATIZACAO</div>
+              <h4>Diagnostico Ar-Condicionado</h4>
+              <p>Int &ge; 25&deg;C e &Delta;T (Int - Ext) &ge; +4&deg;C</p>
+              <strong id="ruleRn03Val">AGUARDANDO</strong>
+            </article>
+
+            <article class="rule-card ok" id="ruleRn04">
+              <div class="rule-code">RN04 &bull; SEGURANCA</div>
+              <h4>Escalonamento de Alarme</h4>
+              <p>Silencio de Aviso nao bloqueia Critico</p>
+              <strong id="ruleRn04Val">ATIVO</strong>
+            </article>
+          </div>
+
+          <article class="glass-card mt-18">
+            <div class="card-header">
+              <div>
+                <h3>Central de Incidentes da Sala de Servidores</h3>
+                <p class="card-sub">Auditoria completa de eventos para apresentacao e relatorios</p>
+              </div>
+              <div class="console-tools">
+                <select id="alertFilter">
+                  <option value="all">Todos os niveis</option>
+                  <option value="2">Somente Criticos</option>
+                  <option value="1">Somente Avisos</option>
+                </select>
+                <button id="btnTestCritical" class="btn btn-sm btn-red" type="button">Simular Emergencia</button>
+                <button id="btnAckAll" class="btn btn-sm btn-blue" type="button">Reconhecer Todos</button>
+                <button id="btnClearAlerts" class="btn btn-sm btn-glass" type="button">Limpar</button>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <table class="noc-table">
+                <thead>
+                  <tr>
+                    <th>Horario</th>
+                    <th>Severidade</th>
+                    <th>Motivo</th>
+                    <th>Temp. Int</th>
+                    <th>Gas MQ-2</th>
+                    <th>Status</th>
+                    <th>Acao</th>
+                  </tr>
+                </thead>
+                <tbody id="alertTableBody">
+                  <tr><td colspan="7" class="empty-td">Nenhum incidente registrado nesta sessao.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- ==================== ABA 4: HARDWARE LIVE TWIN ==================== -->
+        <section id="tab-hardware" class="tab-panel">
+          <div class="hw-grid">
+            <article class="glass-card">
+              <div class="card-header">
+                <h3>Simulador Fisico — Display LCD 16x2 &amp; Botao</h3>
+                <span class="live-tag">INTERATIVO</span>
+              </div>
+
+              <div class="lcd-chassis">
+                <div class="lcd-bezel">
+                  <div class="lcd-big-screen">
+                    <div id="lcdBigLine1">Sala Servidores </div>
+                    <div id="lcdBigLine2">Aguardando...   </div>
+                  </div>
+                </div>
+                <div class="hw-controls">
+                  <button id="btnPhysButton" class="tactile-btn" type="button">
+                    <span class="tactile-cap"></span>
+                    <strong>BOTAO GPIO 17</strong>
+                    <small>Alternar Tela / Silenciar</small>
+                  </button>
+                  <div class="hw-control-notes">
+                    <button id="btnSimScreen" class="btn btn-blue btn-full" type="button">Alternar Tela LCD (1 / 2)</button>
+                    <button id="btnSimMute" class="btn btn-red btn-full" type="button">Silenciar / Reativar Alarme</button>
+                    <p>Em operacao normal, o botao alterna entre a tela de Sensores e a tela da API Open-Meteo. Em alerta, silencia o Buzzer mantendo o LED piscando.</p>
+                  </div>
+                </div>
+              </div>
+            </article>
+
+            <article class="glass-card">
+              <div class="card-header">
+                <h3>Mapa de Pinagem Ao Vivo (ESP32-S3)</h3>
+              </div>
+              <div class="table-wrap">
+                <table class="noc-table">
+                  <thead>
+                    <tr>
+                      <th>Pino</th>
+                      <th>Componente</th>
+                      <th>Modo</th>
+                      <th>Estado Atual</th>
+                    </tr>
+                  </thead>
+                  <tbody id="hwPinTable"></tbody>
+                </table>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <!-- ==================== ABA 5: CONEXAO AWS ==================== -->
+        <section id="tab-aws" class="tab-panel">
+          <div class="aws-grid">
+            <article class="glass-card">
+              <div class="card-header">
+                <div>
+                  <h3>Configuracao AWS IoT Core (mTLS)</h3>
+                  <p class="card-sub">Conexao criptografada nativa sem dependencias externas</p>
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="awsEndpoint">Endpoint AWS IoT Core</label>
+                <input id="awsEndpoint" type="text" placeholder="ex.: a1b2c3d4e5f6-ats.iot.us-east-1.amazonaws.com" />
+              </div>
+
+              <div class="form-row">
+                <div class="field flex-1">
+                  <label for="awsPort">Porta TLS</label>
+                  <input id="awsPort" type="number" value="8883" />
+                </div>
+                <div class="field flex-2">
+                  <label for="awsClientId">Client ID</label>
+                  <input id="awsClientId" type="text" value="senai-skaf-noc-01" />
+                </div>
+              </div>
+
+              <div class="quick-row mb-12">
+                <button id="btnPort8883" class="chip-btn" type="button">Porta 8883 (Padrao MQTT)</button>
+                <button id="btnPort443" class="chip-btn" type="button">Porta 443 (ALPN — bypass firewall)</button>
+              </div>
+
+              <div class="field">
+                <label for="awsInitialTopic">Topico inicial (Subscribe automatico)</label>
+                <input id="awsInitialTopic" type="text" value="senai134/+/telemetria" />
+              </div>
+
+              <div class="cert-grid">
+                <label class="cert-drop" id="boxCa">
+                  <input type="file" id="fileCa" accept=".pem,.crt" />
+                  <div class="cert-num">01</div>
+                  <strong>Amazon Root CA</strong>
+                  <span id="nameCa">Selecionar AmazonRootCA1.pem</span>
+                </label>
+
+                <label class="cert-drop" id="boxCert">
+                  <input type="file" id="fileCert" accept=".pem,.crt" />
+                  <div class="cert-num">02</div>
+                  <strong>Certificado Device</strong>
+                  <span id="nameCert">Selecionar certificate.pem.crt</span>
+                </label>
+
+                <label class="cert-drop" id="boxKey">
+                  <input type="file" id="fileKey" accept=".key,.pem" />
+                  <div class="cert-num">03</div>
+                  <strong>Chave Privada</strong>
+                  <span id="nameKey">Selecionar private.pem.key</span>
+                </label>
+              </div>
+
+              <div class="pub-actions">
+                <button id="btnConnectAws" class="btn btn-red flex-2" type="button">Conectar na AWS IoT Core</button>
+                <button id="btnDisconnectAws" class="btn btn-glass flex-1" type="button">Desconectar</button>
+              </div>
+
+              <div id="connFeedback" class="conn-banner">Status: aguardando configuracao.</div>
+            </article>
+
+            <div class="wb-col">
+              <article class="glass-card">
+                <div class="card-header">
+                  <h3>Terminal de Conexao TLS / MQTT</h3>
+                </div>
+                <div id="connLogTerminal" class="mini-terminal">
+                  <div>[SISTEMA] Pronto para conectar a AWS IoT Core via mTLS.</div>
+                  <div>[SEGURANCA] Certificados mantidos apenas em memoria RAM (zero gravacao no Git).</div>
+                </div>
+              </article>
+
+              <article class="glass-card security-accent">
+                <div class="card-header">
+                  <h3>Arquitetura &amp; Seguranca SENAI</h3>
+                </div>
+                <ul class="sec-list">
+                  <li><strong>Zero Vazamento:</strong> chaves <code>.pem</code> e <code>.key</code> nunca saem da memoria RAM do navegador/servidor local.</li>
+                  <li><strong>Firewall do Laboratorio:</strong> se a porta <code>8883</code> estiver bloqueada na rede, clique em <em>Porta 443 (ALPN)</em> que o backend negocia <code>x-amzn-mqtt-ca</code> automaticamente.</li>
+                  <li><strong>Contrato DynamoDB:</strong> todos os presets ja enviam <code>dispositivo</code> + <code>timestamp</code> no formato exato da regra SQL.</li>
+                </ul>
+              </article>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

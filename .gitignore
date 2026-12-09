@@ -17,3 +17,8 @@ src/secrets.h
 # Arquivos temporários do sistema
 .DS_Store
 Thumbs.db
+
+# Dashboard Node.js e certificados locais
+node_modules/
+dashboard/node_modules/
+dashboard/certs/

@@ -1,0 +1,9 @@
+{
+  "name": "senai-skaf-mqtt-dashboard",
+  "version": "1.0.0",
+  "description": "Cliente MQTT estilo MQTTX e Dashboard IoT - Escola SENAI Paulo Antonio Skaf (Zero Dependencias)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
