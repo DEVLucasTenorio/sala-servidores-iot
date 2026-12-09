@@ -35,10 +35,35 @@ Sistema IoT baseado em **ESP32** para monitoramento inteligente de uma **sala de
 *Em desenvolvimento — adicionar esquema elétrico e pinagem (ESP32, sensor de temperatura/umidade, 2 LEDs, botão e display LCD).*
 
 ## 5. Como Rodar
-1. Clone o repositório e abra a pasta no **VS Code** com a extensão **PlatformIO**.
-2. Insira suas credenciais Wi-Fi e os certificados da **AWS IoT Core** localmente (nunca faça commit de arquivos `.key` ou `.pem`).
-3. Compile e faça o upload para o ESP32 pelo PlatformIO.
-4. No console da AWS (Learner Lab), valide as mensagens no **MQTT Test Client** e os registros na tabela do **DynamoDB**.
+*Clone o repositório e abra a pasta no VS Code com a extensão PlatformIO.
 
-## 6. Evidências e Prints
-*Adicionar ao longo da semana: prints do Serial Monitor, LCD funcionando, MQTT Test Client na AWS, tabela no DynamoDB e link do vídeo de demonstração (até 3 min).*
+Copie include/secrets.h.example para include/secrets.h e preencha seu Wi-Fi (2.4 GHz) e dados da AWS (nunca faça commit de arquivos .key, .pem ou secrets.h).
+
+Clique em Build (✓) e depois em Upload (→) na barra inferior do PlatformIO para gravar no ESP32.
+
+Abra o Serial Monitor (115200 baud) para acompanhar a leitura dos sensores, a API Open-Meteo e o JSON enviado.
+
+No console da AWS (Learner Lab), valide as mensagens no MQTT Test Client e os registros gravados na tabela do DynamoDB.
+
+## 6. Integrantes do Grupo
+Lucas Tenorio de Miranda — Responsável pelo repositório
+
+Gabriel Pedrão Catapane — Product Owner (P.O.)
+
+Mateus Rossi Reis — Desenvolvedor
+
+Felipe Borges Ribeiro — Desenvolvedor
+
+Derick Nunes da Silva — Desenvolvedor
+
+## 7. Evidências e Demonstração
+[ ] Print do Serial Monitor e telemetria JSON
+
+[ ] Foto da montagem física na protoboard e LCD operando
+
+[ ] Print do MQTT Test Client recebendo dados na AWS IoT Core
+
+[ ] Print dos registros salvos na tabela do AWS DynamoDB
+
+[ ] Link do vídeo de demonstração (até 3 minutos)
+EOF
