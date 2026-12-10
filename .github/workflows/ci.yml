@@ -16,7 +16,7 @@ jobs:
 
       - name: Bloquear chaves privadas e certificados
         run: |
-          FOUND=$(git ls-files \vert{} grep -E '\.(key\vert{}pem\vert{}crt\vert{}p12)$|(^|/)secrets\.h$\vert{}^\.env$' || true)
+          FOUND=$(git ls-files | grep -E '\.(key|pem|crt|p12)$|(^|/)secrets\.h$|^\.env$' || true)
           if [ -n "$FOUND" ]; then
             echo "ERRO CRÍTICO: Arquivos sensíveis encontrados no repositório:"
             echo "$FOUND"
