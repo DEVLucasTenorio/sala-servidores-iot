@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <LittleFS.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <Wire.h>
@@ -9,32 +10,36 @@
 #include <time.h>
 
 //*==================== PINOS E CONSTANTES DE HARDWARE ===========================
-#define DHTPIN 17
+#define DHTPIN 15
 #define DHTTYPE DHT22
-#define MQ2_PIN 4       // Canal ADC1 (funciona junto com Wi-Fi)
-#define LED_GAS 12      // LED indicador de gás
-#define LED_TEMP 13     // LED indicador de temperatura
-#define BOTAO_ALARME 6  // Botão físico para silenciar alerta sonoro/visual
-#define BUZZER 18       // Buzzer passivo (tone/noTone)
+#define MQ2_PIN 4      // Canal ADC1 no ESP32-S3 (funciona junto com Wi-Fi)
+#define LED_GAS 10     // LED indicador de gás
+#define LED_TEMP 11    // LED indicador de temperatura
+#define BOTAO_ALARME 6 // Botão físico para silenciar alerta sonoro/visual
+#define BUZZER 18      // Buzzer passivo (tone/noTone)
 
-#define I2C_SDA 8       // SDA do LCD 20x4 no ESP32-S3
-#define I2C_SCL 9       // SCL do LCD 20x4 no ESP32-S3
+#define I2C_SDA 8 // SDA do LCD 20x4 no ESP32-S3
+#define I2C_SCL 9 // SCL do LCD 20x4 no ESP32-S3
 
 const int PINO_BOOT = 0; // Botão BOOT da placa (segurar 3s abre portal Wi-Fi)
 const uint32_t TEMPO_BOTAO_ABRIR_PORTAL_MS = 3000;
 
-const int LIMITE_GAS = 2000; // Escala ADC do ESP32 (0 a 4095)
-const float LIMITE_TEMP = 27.0;
+const int LIMITE_GAS_PCT = 40;   // Dispara alerta a partir de 40% acima da base em ar limpo
+const int MARGEM_RUIDO_GAS = 30; // Banda morta para evitar oscilação de ruído do ADC
+const float LIMITE_TEMP = 30.0f;
 
+const unsigned long TEMPO_AQUECIMENTO_MQ2_MS = 20000;
 const unsigned long INTERVALO_LEITURA_MS = 2000;
 const unsigned long INTERVALO_ENVIO_MS = 5000;
 const unsigned long INTERVALO_API_MS = 600000; // 10 minutos
 const unsigned long INTERVALO_PISCAR_MS = 500;
 const unsigned long TEMPO_DEBOUNCE_MS = 50;
 
-//*==================== OPEN METEO (HTTP LEVE PARA NAO BUGAR LCD) ================
+//*==================== OPEN METEO (HTTP LEVE PARA NAO CONFLITAR COM TLS) ========
 const char *enderecoApiTempo =
-    "http://api.open-meteo.com/v1/forecast?latitude=-23.623&longitude=-46.551&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,weather_code,wind_speed_10m,pressure_msl&timezone=America/Sao_Paulo";
+    "http://api.open-meteo.com/v1/forecast?latitude=-23.623&longitude=-46.551"
+    "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,"
+    "precipitation,rain,weather_code,wind_speed_10m,pressure_msl&timezone=America/Sao_Paulo";
 
 //*==================== PORTAL CATIVO ============================================
 #define NOME_PORTAL "Portal_techguard_esp32"
@@ -64,11 +69,16 @@ const char *TOPICO_SUB[] = {
 ConfigTopicos topicos = {TOPICO_PUB, 2, TOPICO_SUB, 1};
 
 //*==================== OBJETOS ==================================================
-LiquidCrystal_I2C lcd(0x27, 20, 4);
+LiquidCrystal_I2C lcd27(0x27, 20, 4);
+LiquidCrystal_I2C lcd3F(0x3F, 20, 4);
+LiquidCrystal_I2C *lcd = &lcd27;
 DHT dht(DHTPIN, DHTTYPE);
 
 //*==================== PROTÓTIPOS ===============================================
-String pedirParaApi(String codigo);
+void imprimirLinhaLCD(uint8_t linhaIdx, const char *texto);
+bool verificarCertificados();
+void calibrarMQ2();
+String pedirParaApi();
 void consultarClima();
 void iniciarConexao();
 void aoSalvarPortal(const String &ssid);
@@ -84,18 +94,22 @@ void controlarAlarme();
 void atualizarLCD();
 
 //*==================== VARIÁVEIS GLOBAIS ========================================
-float tempIn = 24.5;
-float umidadeIn = 52.0;
+float tempIn = 0.0f;
+float umidadeIn = 0.0f;
 int valorGas = 0;
+int gasBase = 0;
+int gasPct = 0;
 
-float tempExtApi = 0.0;
+float tempExtApi = 0.0f;
 int umidadeExtApi = 0;
 
 bool leituraDhtOk = false;
 bool dadosClimaDisponiveis = false;
+bool precisaConsultarClima = false;
 bool alertaGas = false;
 bool wifiOk = false;
 bool awsOk = false;
+bool certsOk = false;
 
 unsigned long ultimaLeitura = 0;
 unsigned long ultimoEnvio_ms = 0;
@@ -119,17 +133,41 @@ unsigned long tempoMudancaBotao = 0;
 void setup()
 {
   Serial.begin(115200);
+  delay(500);
 
-  // Inicializa I2C nos pinos do ESP32-S3 a 50 kHz (evita falhas no LCD em 3V3)
+  // Inicializa I2C nos pinos do ESP32-S3 a 50 kHz (estabilidade do LCD)
   Wire.begin(I2C_SDA, I2C_SCL);
   Wire.setClock(50000);
 
-  lcd.init();
-  lcd.backlight();
-  lcd.setCursor(0, 0);
-  lcd.print("techguard_esp32     ");
-  lcd.setCursor(0, 1);
-  lcd.print("Iniciando...        ");
+  // Detecta automaticamente se o módulo I2C do LCD é 0x27 ou 0x3F
+  uint8_t enderecoLCD = 0x27;
+  Wire.beginTransmission(0x3F);
+  if (Wire.endTransmission() == 0)
+  {
+    enderecoLCD = 0x3F;
+    lcd = &lcd3F;
+  }
+  else
+  {
+    Wire.beginTransmission(0x27);
+    if (Wire.endTransmission() != 0)
+    {
+      Serial.println("[ERRO I2C] LCD nao encontrado em 0x27 nem 0x3F! Confira SDA=GPIO8, SCL=GPIO9 e VCC=5V.");
+    }
+  }
+  Serial.printf("[I2C] LCD iniciado no endereco 0x%02X\n", enderecoLCD);
+
+  lcd->init();
+  // Reaplica os pinos 8 e 9 caso lcd->init() tenha chamado Wire.begin() padrão internamente
+  Wire.begin(I2C_SDA, I2C_SCL);
+  Wire.setClock(50000);
+  lcd->backlight();
+  lcd->clear();
+
+  imprimirLinhaLCD(0, "techguard_esp32");
+  imprimirLinhaLCD(1, "Iniciando...");
+  imprimirLinhaLCD(2, "");
+  imprimirLinhaLCD(3, "TechGuard | AWS IoT");
 
   pinMode(PINO_BOOT, INPUT_PULLUP);
   pinMode(MQ2_PIN, INPUT);
@@ -138,24 +176,54 @@ void setup()
   pinMode(BUZZER, OUTPUT);
   pinMode(BOTAO_ALARME, INPUT_PULLUP);
 
+  // Configura ADC do ESP32-S3 para leitura completa de 0 a 3,3 V (0 a 4095)
+  analogReadResolution(12);
+  analogSetPinAttenuation(MQ2_PIN, ADC_11db);
+
   digitalWrite(LED_GAS, LOW);
   digitalWrite(LED_TEMP, LOW);
-  noTone(BUZZER);
+  digitalWrite(BUZZER, LOW); // Evita erro de noTone() no boot
 
   dht.begin();
+
+  // Verifica se os 3 certificados AWS foram gravados na Flash (LittleFS)
+  certsOk = verificarCertificados();
+  if (!certsOk)
+  {
+    imprimirLinhaLCD(1, "ERRO: SEM CERTS!");
+    imprimirLinhaLCD(2, "Upload Filesystem");
+    delay(2500);
+  }
+
   iniciarConexao();
 
-  // Aquece o MQ-2 por 20s enquanto já processa Wi-Fi e MQTT em segundo plano
+  // Aquece o MQ-2 por 20s enquanto processa Wi-Fi e MQTT em segundo plano
   Serial.println("Aquecendo o MQ-2 (20s)...");
-  lcd.setCursor(0, 1);
-  lcd.print("Aquecendo MQ-2...   ");
-
   unsigned long inicioAquecimento = millis();
-  while (millis() - inicioAquecimento < 20000)
+  int ultimoSegMostrado = -1;
+
+  while (millis() - inicioAquecimento < TEMPO_AQUECIMENTO_MQ2_MS)
   {
     conectividade.update();
+    verificarBotaoPortal();
+
+    int restante = (int)((TEMPO_AQUECIMENTO_MQ2_MS - (millis() - inicioAquecimento) + 999) / 1000);
+    if (restante != ultimoSegMostrado)
+    {
+      ultimoSegMostrado = restante;
+      char msg[21];
+      snprintf(msg, sizeof(msg), "Aquecendo MQ-2: %2ds", restante);
+      imprimirLinhaLCD(1, msg);
+    }
+
     delay(10);
   }
+
+  imprimirLinhaLCD(1, "Calibrando MQ-2...");
+  calibrarMQ2();
+
+  // Faz primeira leitura imediata antes de entrar no loop
+  lerSensores();
 
   Serial.println("SISTEMA INICIADO! Monitoramento ativo.");
 }
@@ -175,9 +243,10 @@ void loop()
     lerSensores();
   }
 
-  // 2. Atualização da API externa a cada 10 minutos
-  if (wifiOk && (agora - ultimaConsultaApi >= INTERVALO_API_MS))
+  // 2. Consulta à API externa fora do callback Wi-Fi (evita travar handshake TLS)
+  if (wifiOk && (precisaConsultarClima || (agora - ultimaConsultaApi >= INTERVALO_API_MS)))
   {
+    precisaConsultarClima = false;
     ultimaConsultaApi = agora;
     consultarClima();
   }
@@ -194,11 +263,67 @@ void loop()
   atualizarLCD();
 }
 
+//*==================== UTILITÁRIOS ==============================================
+void imprimirLinhaLCD(uint8_t linhaIdx, const char *texto)
+{
+  char buf[21];
+  snprintf(buf, sizeof(buf), "%-20.20s", texto);
+  lcd->setCursor(0, linhaIdx);
+  lcd->print(buf);
+}
+
+bool verificarCertificados()
+{
+  if (!LittleFS.begin(false))
+  {
+    Serial.println("[ERRO] LittleFS nao montado! Execute 'Upload Filesystem Image' no PlatformIO.");
+    return false;
+  }
+
+  bool temCa = LittleFS.exists(CERT_CA);
+  bool temCrt = LittleFS.exists(CERT_DISPOSITIVO);
+  bool temKey = LittleFS.exists(CERT_CHAVE);
+
+  Serial.printf("[LittleFS] Certificados -> CA:%d | CRT:%d | KEY:%d\n", temCa, temCrt, temKey);
+
+  if (!temCa || !temCrt || !temKey)
+  {
+    Serial.println("[ERRO] Certificado(s) ausente(s) em /certs/. Confira a pasta data/certs/ e grave o Filesystem.");
+    return false;
+  }
+
+  return true;
+}
+
 //*==================== SENSORES =================================================
+void calibrarMQ2()
+{
+  long soma = 0;
+  const int amostras = 20;
+
+  for (int i = 0; i < amostras; i++)
+  {
+    soma += analogRead(MQ2_PIN);
+    conectividade.update();
+    delay(50);
+  }
+
+  gasBase = (int)(soma / amostras);
+  Serial.printf("MQ-2 calibrado! Base (ar limpo): %d / 4095\n", gasBase);
+}
+
 void lerSensores()
 {
   valorGas = analogRead(MQ2_PIN);
-  alertaGas = (valorGas > LIMITE_GAS);
+
+  // Calcula percentual de gás acima da linha de base em ar limpo
+  int faixaUtil = constrain(4095 - gasBase, 250, 1800);
+  int deltaGas = valorGas - (gasBase + MARGEM_RUIDO_GAS);
+  if (deltaGas < 0)
+    deltaGas = 0;
+
+  gasPct = constrain((deltaGas * 100) / faixaUtil, 0, 100);
+  alertaGas = (gasPct >= LIMITE_GAS_PCT);
 
   float t = dht.readTemperature();
   float h = dht.readHumidity();
@@ -206,7 +331,7 @@ void lerSensores()
   if (isnan(t) || isnan(h))
   {
     leituraDhtOk = false;
-    Serial.println("ERRO NA LEITURA DO DHT22! Confira a ligacao.");
+    Serial.println("ERRO NA LEITURA DO DHT22! Confira a ligacao no GPIO 15.");
   }
   else
   {
@@ -215,8 +340,14 @@ void lerSensores()
     umidadeIn = h;
   }
 
-  Serial.printf("Gas: %d (%s) | Temp: %.1f C | Umid: %.0f %%\n",
-                valorGas, alertaGas ? "ALERTA" : "OK", tempIn, umidadeIn);
+  Serial.printf("Gas: %d (Base:%d | %d%% - %s) | Temp: %.1f C | Umid: %.0f %% | DHT: %s\n",
+                valorGas,
+                gasBase,
+                gasPct,
+                alertaGas ? "ALERTA" : "OK",
+                tempIn,
+                umidadeIn,
+                leituraDhtOk ? "OK" : "ERRO");
 }
 
 //*==================== CONECTIVIDADE ============================================
@@ -235,6 +366,8 @@ void iniciarConexao()
   conectividade.registrarCallbackMQTTDesconectado(aoDesconectarMQTT);
   conectividade.registrarCallbackMensagem(aoReceberMensagemMQTT);
 
+  // Amplia a fila offline para comportar o JSON completo (~280 bytes) sem erro
+  conectividade.configurarFila(20, 64, 512);
   conectividade.configurarStatus(BASE_TOPICO "/status");
 
   ConfigAWS confAWS = {
@@ -262,11 +395,11 @@ void aoConectarWifi()
       conectividade.ssidAtual().c_str(),
       WiFi.localIP().toString().c_str());
 
-  // Sincroniza relógio NTP para gerar o timestamp exigido pelo DynamoDB
+  // Sincroniza relógio NTP (necessário para TLS/AWS e timestamp do DynamoDB)
   configTime(-3 * 3600, 0, "pool.ntp.org", "a.st1.ntp.br");
 
-  consultarClima();
-  ultimaConsultaApi = millis();
+  // Agenda consulta climática para rodar no loop sem bloquear o handshake MQTT
+  precisaConsultarClima = true;
 }
 
 void aoDesconectarWifi()
@@ -296,9 +429,12 @@ void aoReceberMensagemMQTT(const char *topico, const String &mensagem)
 {
   Serial.printf("Mensagem recebida [%s]: %s\n", topico, mensagem.c_str());
 
-  if (mensagem == "SILENCIAR" || mensagem.indexOf("SILENCIAR") >= 0)
+  String msgUpper = mensagem;
+  msgUpper.toUpperCase();
+
+  if (msgUpper.indexOf("SILENCIAR") >= 0)
   {
-    if (tempIn >= LIMITE_TEMP)
+    if (leituraDhtOk && tempIn >= LIMITE_TEMP)
       silenciadoTemp = true;
     if (alertaGas)
       silenciadoGas = true;
@@ -306,34 +442,42 @@ void aoReceberMensagemMQTT(const char *topico, const String &mensagem)
     Serial.println(">>> ALARME SILENCIADO REMOTAMENTE VIA MQTT! <<<");
     conectividade.publicar(1, "{\"status\":\"alarme_silenciado\",\"dispositivo\":\"" CLIENT_ID "\"}");
   }
+  else if (msgUpper.indexOf("RECALIBRAR") >= 0)
+  {
+    calibrarMQ2();
+    conectividade.publicar(1, "{\"status\":\"mq2_recalibrado\",\"dispositivo\":\"" CLIENT_ID "\"}");
+  }
 }
 
 //*==================== CONSULTA OPEN METEO ======================================
 void consultarClima()
 {
+  if (WiFi.status() != WL_CONNECTED)
+    return;
+
   JsonDocument doc;
   JsonDocument filtro;
 
   filtro["current"]["temperature_2m"] = true;
   filtro["current"]["relative_humidity_2m"] = true;
 
-  String resposta = pedirParaApi("");
+  String resposta = pedirParaApi();
 
   if (resposta.length() == 0)
   {
-    Serial.println("Nenhuma resposta recebida da API.");
+    Serial.println("Nenhuma resposta recebida da API Open-Meteo.");
     dadosClimaDisponiveis = false;
     return;
   }
 
-  DeserializationError ErroJson = deserializeJson(
+  DeserializationError erroJson = deserializeJson(
       doc,
       resposta,
       DeserializationOption::Filter(filtro));
 
-  if (ErroJson)
+  if (erroJson)
   {
-    Serial.println("Erro ao interpretar o JSON da API");
+    Serial.printf("Erro ao interpretar JSON da API: %s\n", erroJson.c_str());
     dadosClimaDisponiveis = false;
     return;
   }
@@ -347,21 +491,28 @@ void consultarClima()
   Serial.println("============================\n");
 }
 
-String pedirParaApi(String codigo)
+String pedirParaApi()
 {
   HTTPClient http;
-  http.begin(enderecoApiTempo);
+  http.setConnectTimeout(3000);
+  http.setTimeout(3000);
+
+  if (!http.begin(enderecoApiTempo))
+  {
+    Serial.println("Falha ao iniciar HTTPClient para Open-Meteo.");
+    return "";
+  }
 
   int codigoHTTP = http.GET();
   String resposta;
 
-  if (codigoHTTP == 200)
+  if (codigoHTTP == HTTP_CODE_OK)
   {
     resposta = http.getString();
   }
   else
   {
-    Serial.printf("Erro na API. Codigo HTTP: %d\n", codigoHTTP);
+    Serial.printf("Erro na API Open-Meteo. Codigo HTTP: %d\n", codigoHTTP);
   }
 
   http.end();
@@ -373,13 +524,17 @@ void enviarTelemetria()
 {
   static uint32_t sequencia = 0;
 
+  bool alertaTemp = leituraDhtOk && (tempIn >= LIMITE_TEMP);
+
   JsonDocument doc;
   doc["dispositivo"] = CLIENT_ID;
   doc["seq"] = sequencia++;
 
-  // Timestamp Unix (Sort Key Number no DynamoDB); usa uptime em segundos se o NTP ainda estiver sincronizando
+  // Timestamp enviado como String para bater com a Sort Key 'timestamp_esp32' (String) do DynamoDBv2
   time_t agoraEpoch = time(nullptr);
-  doc["timestamp"] = (agoraEpoch > 1700000000) ? (unsigned long)agoraEpoch : (millis() / 1000UL);
+  unsigned long tsAtual = (agoraEpoch > 1700000000) ? (unsigned long)agoraEpoch : (millis() / 1000UL);
+  doc["timestamp_esp32"] = String(tsAtual);
+  doc["timestamp"] = tsAtual;
 
   if (leituraDhtOk)
   {
@@ -393,8 +548,10 @@ void enviarTelemetria()
   }
 
   doc["gas"] = valorGas;
+  doc["gas_base"] = gasBase;
+  doc["gas_pct"] = gasPct;
   doc["alerta_gas"] = alertaGas;
-  doc["alerta_temp"] = (tempIn >= LIMITE_TEMP);
+  doc["alerta_temp"] = alertaTemp;
   doc["silenciado"] = (silenciadoTemp || silenciadoGas);
 
   if (dadosClimaDisponiveis)
@@ -408,7 +565,7 @@ void enviarTelemetria()
     doc["umidade_externa"] = nullptr;
   }
 
-  doc["rssi"] = WiFi.RSSI();
+  doc["rssi"] = wifiOk ? WiFi.RSSI() : 0;
 
   String json;
   serializeJson(doc, json);
@@ -427,7 +584,7 @@ void controlarAlarme()
 {
   unsigned long agora = millis();
 
-  bool perigoTemp = tempIn >= LIMITE_TEMP;
+  bool perigoTemp = leituraDhtOk && (tempIn >= LIMITE_TEMP);
   bool perigoGas = alertaGas;
 
   if (!perigoTemp)
@@ -495,7 +652,7 @@ void controlarAlarme()
   }
 }
 
-//*==================== ATUALIZAÇÃO DO LCD (ESTÁVEL SEM CLEAR) ===================
+//*==================== ATUALIZAÇÃO DO LCD (20 COLUNAS FIXAS) ====================
 void atualizarLCD()
 {
   unsigned long agora = millis();
@@ -512,41 +669,37 @@ void atualizarLCD()
 
   char linha[21];
 
+  bool perigoTemp = leituraDhtOk && (tempIn >= LIMITE_TEMP);
+  bool perigoGas = alertaGas;
+  bool alerta = perigoTemp || perigoGas;
+  bool silenciado = alerta && (!perigoTemp || silenciadoTemp) && (!perigoGas || silenciadoGas);
+
   if (!statusDaTela)
   {
-    snprintf(linha, sizeof(linha), "In:%.1fC U:%d%%      ", tempIn, (int)umidadeIn);
-    linha[20] = '\0';
-    lcd.setCursor(0, 0);
-    lcd.print(linha);
+    if (leituraDhtOk)
+      snprintf(linha, sizeof(linha), "In:%.1fC U:%d%%", tempIn, (int)umidadeIn);
+    else
+      snprintf(linha, sizeof(linha), "In:--.-C U:--%% ERR");
+    imprimirLinhaLCD(0, linha);
 
     if (dadosClimaDisponiveis)
-      snprintf(linha, sizeof(linha), "Ext:%.1fC %s       ", tempExtApi, alertaGas ? "GAS!" : "OK");
+      snprintf(linha, sizeof(linha), "Ext:%.1fC Gas:%d%%", tempExtApi, gasPct);
     else
-      snprintf(linha, sizeof(linha), "Ext:--.-C %s       ", alertaGas ? "GAS!" : "OK");
-    linha[20] = '\0';
-    lcd.setCursor(0, 1);
-    lcd.print(linha);
+      snprintf(linha, sizeof(linha), "Ext:--.-C Gas:%d%%", gasPct);
+    imprimirLinhaLCD(1, linha);
   }
   else
   {
-    snprintf(linha, sizeof(linha), "%s %s      ", wifiOk ? "WiFi:ON" : "WiFi:OFF", awsOk ? "AWS:ON" : "AWS:OFF");
-    linha[20] = '\0';
-    lcd.setCursor(0, 0);
-    lcd.print(linha);
+    snprintf(linha, sizeof(linha), "%s %s", wifiOk ? "WiFi:ON " : "WiFi:OFF", awsOk ? "AWS:ON" : "AWS:OFF");
+    imprimirLinhaLCD(0, linha);
 
-    bool alerta = alertaGas || tempIn >= LIMITE_TEMP;
-    snprintf(linha, sizeof(linha), "%s      ", alerta ? "STATUS:ALERTA!" : "STATUS:NORMAL");
-    linha[20] = '\0';
-    lcd.setCursor(0, 1);
-    lcd.print(linha);
+    if (!certsOk)
+      imprimirLinhaLCD(1, "ERRO: SEM CERTS!");
+    else
+      imprimirLinhaLCD(1, alerta ? "STATUS: ALERTA!" : "STATUS: NORMAL");
   }
 
-  bool perigoTemp = tempIn >= LIMITE_TEMP;
-  bool perigoGas = alertaGas;
-  bool silenciado = (perigoTemp ? silenciadoTemp : true) && (perigoGas ? silenciadoGas : true);
-
   const char *msg = "";
-
   if (perigoTemp && perigoGas)
     msg = "TEMP+GAS ALTOS";
   else if (perigoTemp)
@@ -554,18 +707,17 @@ void atualizarLCD()
   else if (perigoGas)
     msg = "GAS ALTO!";
 
-  if (perigoTemp || perigoGas)
-    snprintf(linha, sizeof(linha), "%s%s          ", msg, silenciado ? " (SIL)" : "");
+  if (alerta)
+  {
+    snprintf(linha, sizeof(linha), "%s%s", msg, silenciado ? " (SIL)" : "");
+    imprimirLinhaLCD(2, linha);
+  }
   else
-    snprintf(linha, sizeof(linha), "                    ");
-  linha[20] = '\0';
-  lcd.setCursor(0, 2);
-  lcd.print(linha);
+  {
+    imprimirLinhaLCD(2, "");
+  }
 
-  snprintf(linha, sizeof(linha), "TechGuard | AWS IoT ");
-  linha[20] = '\0';
-  lcd.setCursor(0, 3);
-  lcd.print(linha);
+  imprimirLinhaLCD(3, "TechGuard | AWS IoT");
 }
 
 //*==================== BOTAO BOOT (PORTAL WIFI) =================================
@@ -594,6 +746,7 @@ void verificarBotaoPortal()
   if (conectividade.portalAtivo())
     return;
 
+  tempoInicioAperto_ms = 0;
   conectividade.iniciarPortalConfiguracao(
       NOME_PORTAL,
       SENHA_PORTAL,
